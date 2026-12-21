@@ -50,8 +50,11 @@ class RobotCharCB;
 
 class BLEManager {
 public:
-    // Start BLE advertising.  deviceName should match the WiFi SSID ("Rotato-XXXX").
-    void begin(const String& deviceName = "Rotato");
+    // Start the NimBLE stack and the GATT server. deviceName should match the
+    // WiFi SSID ("Rotato-XXXX"). advertise = false: the phone app can't find the
+    // robot until setEnabled(true) (the stack still runs for the game controller).
+    void begin(const String& deviceName = "Rotato", bool advertise = true);
+    bool isStarted() const { return _started; }
 
     // Housekeeping — call from loop() (currently a no-op; NimBLE is event-driven).
     void update();
@@ -84,6 +87,7 @@ public:
 
 private:
     bool           _enabled = true;   // runtime BLE enable/disable switch
+    bool           _started = false;  // begin() has run (NimBLE stack up)
     DriveCallback  _driveCallback;
     WeaponCallback _weaponCallback;
 

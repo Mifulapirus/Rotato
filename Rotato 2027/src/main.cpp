@@ -50,6 +50,7 @@
 #include "hardware/BatteryMonitor.h"
 #include "hardware/SafetySwitch.h"
 #include "hardware/StatusLed.h"
+#include "hardware/RgbLed.h"
 
 // ── Connectivity ─────────────────────────────────────────────────────────────
 #include "connectivity/WiFiManager.h"
@@ -58,6 +59,8 @@
 #include "connectivity/GamepadManager.h"
 #include "connectivity/NetDiscovery.h"
 #include "connectivity/BtNearby.h"
+#include <Preferences.h>
+#include <nvs.h>
 
 // ── Module instances ──────────────────────────────────────────────────────────
 MotorController  motors;
@@ -70,6 +73,8 @@ BLEManager       ble;
 GamepadManager   gamepad;
 NetDiscovery     discovery;
 StatusLed        statusLed;
+RgbLed           rgbLed;
+static volatile bool rgbConfigDirty = false;   // send the LED settings to the browsers
 
 // ── Robot state ──────────────────────────────────────────────────────────────
 enum class RobotState {
@@ -108,6 +113,61 @@ static void broadcastBluetoothInfo() {
 static uint32_t bootBtnPressTime_ms = 0;
 static bool     bootBtnHandled      = false;
 
+// ── Bluetooth on demand ──────────────────────────────────────────────────────
+// WiFi first: Bluetooth forces WiFi power save (ESP-IDF rule), which adds
+// 0.1–1.5 s of lag on a home network. So the NimBLE stack only starts when
+// something needs it:
+//   - a game controller is paired            → at boot (so it can reconnect)
+//   - the phone app is enabled (saved)       → at boot / when switched on
+//   - "Pair controller" or "Nearby devices"  → when pressed
+// Once started it runs until the next reboot (NimBLE can't be stopped cleanly).
+static bool          btRunning      = false;
+static volatile bool btStartRequest = false;   // set from web callbacks, handled in loop()
+static volatile bool surveySend     = false;   // send the channel survey to the browsers
+static volatile bool surveyRescan   = false;   // start a new survey scan (loop)
+static volatile int  apChannelSave  = -1;      // hotspot channel to save (loop), -1 = none
+static bool          bleAppEnabled  = false;   // phone app control (saved, default off)
+static const char*   BT_NVS_NS      = "bt";
+
+// A paired controller leaves "peer_sec_N" keys in NimBLE's NVS namespace —
+// checked without starting Bluetooth.
+static bool haveBluetoothBonds() {
+    bool found = false;
+    nvs_iterator_t it = nvs_entry_find("nvs", "nimble_bond", NVS_TYPE_ANY);
+    while (it) {
+        nvs_entry_info_t info;
+        nvs_entry_info(it, &info);
+        if (strncmp(info.key, "peer_sec", 8) == 0) { found = true; nvs_release_iterator(it); break; }
+        it = nvs_entry_next(it);
+    }
+    return found;
+}
+
+static void startBluetooth(const char* why) {
+    if (btRunning) return;
+    btRunning = true;
+    Serial.printf("[BT] Starting Bluetooth (%s).\n", why);
+    wifi.setPowerSave(true);                       // MUST come before the stack starts
+    ble.begin(wifi.getRobotName(), bleAppEnabled); // inits NimBLE; advertises only if the app is on
+    gamepad.begin();                               // shares the stack — after ble.begin()
+}
+
+// ── Battery-low alert acknowledgement ────────────────────────────────────────
+// On USB power the battery reads ~0 V and the LEDs would show "battery low"
+// forever. The web UI can acknowledge that (Settings → Battery). Kept in RAM
+// only — a reboot re-arms the alert — and cleared by itself as soon as a
+// healthy battery is seen, so a real low battery later still alerts.
+static volatile bool batteryAlertAck = false;
+
+static bool batteryAlert() {
+    bool low = battery.getPercent() <= STATUS_LED_LOW_BATT_PCT;
+    if (!low && batteryAlertAck) {
+        batteryAlertAck = false;
+        Serial.println("[Main] Battery OK — battery-low alert re-armed.");
+    }
+    return low && !batteryAlertAck;
+}
+
 // ── Status LED — pick the most important thing to show (see config.h) ──────
 static void updateStatusLed() {
     using P = StatusLed::Pattern;
@@ -116,13 +176,27 @@ static void updateStatusLed() {
     P p;
     if (motors.isWeaponActive())                                p = P::WEAPON;
     else if (!motors.isEscReady())                              p = P::ESC_ARMING;
-    else if (battery.getPercent() <= STATUS_LED_LOW_BATT_PCT)   p = P::BATTERY_LOW;
+    else if (batteryAlert())                                    p = P::BATTERY_LOW;
     else if (gamepad.isPairingRequested())                      p = P::PAIRING;
     else if (anyoneConnected)                                   p = P::SOLID;
     else                                                        p = P::HEARTBEAT;
 
     statusLed.setPattern(p);
     statusLed.update();
+
+    // RGB LED: same priority order, with a "booting" phase on top and the
+    // controller told apart from the browser.
+    using E = RgbLed::Event;
+    E e;
+    if (!motors.isEscReady() || millis() < RGB_BOOT_MIN_MS)     e = E::BOOT;
+    else if (motors.isWeaponActive())                           e = E::WEAPON;
+    else if (batteryAlert())                                    e = E::BATTERY_LOW;
+    else if (gamepad.isPairingRequested())                      e = E::PAIRING;
+    else if (gamepad.isConnected())                             e = E::GAMEPAD;
+    else if (anyoneConnected)                                   e = E::CONNECTED;
+    else                                                        e = E::IDLE;
+    rgbLed.setEvent(e);
+    rgbLed.update();
 }
 
 // ── Setup ─────────────────────────────────────────────────────────────────────
@@ -177,6 +251,8 @@ void setup() {
     safety.begin();
     statusLed.begin();
     statusLed.setPattern(StatusLed::Pattern::ESC_ARMING);
+    rgbLed.begin();
+    rgbLed.update();   // boot rainbow starts now (it animates once loop() runs)
 
     // Boot button — active LOW, internal pull-up
     pinMode(PIN_BOOT_BUTTON, INPUT_PULLUP);
@@ -218,8 +294,12 @@ void setup() {
         wifi.clearCredentials();
     });
 
-    webServer.onBleEnable([](bool en) {
-        ble.setEnabled(en);
+    webServer.onBleEnable([](bool en) {          // phone app control — saved on the robot
+        bleAppEnabled = en;
+        Preferences p;
+        if (p.begin(BT_NVS_NS, false)) { p.putBool("app", en); p.end(); }
+        if (en) btStartRequest = true;           // starts the stack if needed (loop)
+        ble.setEnabled(en);                      // advertising on/off if already running
     });
 
     webServer.onRename([](const String& name) {
@@ -280,8 +360,7 @@ void setup() {
     webServer.begin();
 
     // ── 5. BLE ───────────────────────────────────────────────────────────────
-    // Device name matches the robot name (custom or default "Rotato-XXXX").
-    ble.begin(wifi.getRobotName());
+    // Started on demand — see "Bluetooth on demand" above. Callbacks first.
     ble.onDrive([](float x, float y) {
         motors.setDrive(x, y);
     });
@@ -301,7 +380,7 @@ void setup() {
     });
 
     // ── 5b. Bluetooth game controller (Xbox) ─────────────────────────────────
-    // Must start after ble.begin() — both share the NimBLE stack.
+    // Started by startBluetooth(), after ble.begin() — both share the NimBLE stack.
     gamepad.onDrive([](float x, float y) {
         motors.setDrive(x, y);
     });
@@ -332,14 +411,43 @@ void setup() {
         if (released & GamepadManager::BTN_LB) buzzer.beepPrecisionOff();
     });
     webServer.onRobotsScan([]()    { discovery.requestScan(); });
-    webServer.onBtScan([]()        { BtNearby::requestScan(BT_NEARBY_SCAN_MS); });
+    webServer.onBtScan([]()        { btStartRequest = true; BtNearby::requestScan(BT_NEARBY_SCAN_MS); });
+    webServer.onShowPasswords([]() {
+        String ssid, pass;
+        wifi.getSavedWifi(ssid, pass);
+        JsonDocument doc;
+        doc["type"] = "passwords";
+        doc["ap"]   = wifi.getApPassword();
+        doc["ssid"] = ssid;
+        doc["wifi"] = pass;
+        String out;
+        serializeJson(doc, out);
+        return out;
+    });
+    webServer.onApChannel([](int ch) { apChannelSave = ch; });
+    webServer.onWifiSurvey([](bool rescan) { if (rescan) surveyRescan = true; else surveySend = true; });
+    webServer.onBatteryAck([](bool ack) { batteryAlertAck = ack; });
+    webServer.onLedCommand([](const char* type, JsonVariantConst msg) {
+        if (rgbLed.handleCommand(type, msg)) rgbConfigDirty = true;
+    });
     webServer.setHostname(String(discovery.hostname()) + ".local", discovery.preferredTaken());
-    webServer.onGamepadPair([]()   { gamepad.startPairing(); });
-    webServer.onGamepadForget([]() { gamepad.forgetAll(); });
+    webServer.onGamepadPair([]()   { btStartRequest = true; gamepad.startPairing(); });
+    webServer.onGamepadForget([]() { if (btRunning) gamepad.forgetAll(); });   // no stack = no bonds
     webServer.onDriveReverse([](bool on) { motors.setDriveReversed(on); });
     webServer.setDriveReversed(motors.isDriveReversed());
     webServer.setWeaponAccel(motors.getWeaponRampMs(), motors.getWeaponCurve());
-    gamepad.begin();
+
+    // Bluetooth now only if something needs it; otherwise WiFi power save off.
+    {
+        Preferences p;
+        if (p.begin(BT_NVS_NS, true)) { bleAppEnabled = p.getBool("app", false); p.end(); }
+    }
+    if (haveBluetoothBonds())  startBluetooth("controller paired");
+    else if (bleAppEnabled)    startBluetooth("phone app on");
+    else {
+        wifi.setPowerSave(false);
+        Serial.println("[BT] Off until needed (Pair controller, Nearby devices or phone app).");
+    }
 
     // ── 6. Ready ─────────────────────────────────────────────────────────────
     robotState = RobotState::IDLE;
@@ -379,9 +487,53 @@ void loop() {
         lastBatteryRead_ms = now;
     }
 
+    // Bluetooth requested from the web UI (pair / nearby scan / phone app)
+    if (btStartRequest) {
+        btStartRequest = false;
+        startBluetooth("requested from the web UI");
+        if (bleAppEnabled) ble.setEnabled(true);
+    }
+
+    // Hotspot channel setting / survey (requested from Settings → Network)
+    if (apChannelSave >= 0) {
+        int ch = apChannelSave;
+        apChannelSave = -1;
+        if (wifi.saveApChannel((uint8_t)ch)) {
+            Serial.println("[Main] Restarting to move the hotspot to the new channel...");
+            delay(500);
+            ESP.restart();
+        }
+    }
+    if (surveyRescan) { surveyRescan = false; wifi.startSurvey(); surveySend = true; }
+    if (wifi.pollSurvey()) surveySend = true;
+    if (surveySend) {
+        surveySend = false;
+        String js;
+        wifi.surveyJson(js);
+        webServer.broadcastText(js.c_str());
+    }
+
+    // WiFi link quality on Serial every 10 s (station mode only)
+    static uint32_t lastLinkLog_ms = 0;
+    if (now - lastLinkLog_ms >= 10000) { lastLinkLog_ms = now; wifi.logLink(); }
+
+    // RGB LED settings to the browsers (on request and after every change)
+    if (rgbConfigDirty) {
+        rgbConfigDirty = false;
+        JsonDocument doc;
+        rgbLed.toJson(doc);
+        String out;
+        serializeJson(doc, out);
+        webServer.broadcastText(out.c_str());
+    }
+
     // Status broadcast to browser
     if (now - lastStatusBroadcast_ms >= WS_STATUS_INTERVAL_MS) {
-        webServer.setGamepadStatus(gamepad.statusStr(), gamepad.getName());
+        webServer.setLedNow(rgbLed.activeKey());
+        webServer.setBatteryAck(batteryAlertAck);
+        webServer.setGamepadStatus(btRunning ? gamepad.statusStr() : "unpaired", gamepad.getName());
+        webServer.setBluetoothState(btRunning, bleAppEnabled);
+        webServer.setApChannel(wifi.getApChannelSetting(), wifi.getApChannel());
         webServer.broadcastStatus(
             battery.getPercent(),
             battery.getVoltage(),

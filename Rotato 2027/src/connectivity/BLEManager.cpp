@@ -75,9 +75,11 @@ static RobotCharCB   s_charCB;
 // Public methods
 // =============================================================================
 
-void BLEManager::begin(const String& deviceName) {
+void BLEManager::begin(const String& deviceName, bool advertise) {
 #ifdef BLE_ENABLED
     s_instance = this;
+    _started   = true;
+    _enabled   = advertise;
 
     // ── Init NimBLE stack ────────────────────────────────────────────────────
     NimBLEDevice::init(deviceName.c_str());
@@ -129,10 +131,13 @@ void BLEManager::begin(const String& deviceName) {
     pAdv->setAdvertisementData(advData);
     pAdv->setScanResponseData(scanData);
     pAdv->enableScanResponse(true);
-    pAdv->start();
-
-    Serial.printf("[BLE] Advertising as \"%s\"\n", deviceName.c_str());
-    Serial.printf("[BLE] Service UUID : %s\n", ROBOT_SERVICE_UUID);
+    if (advertise) {
+        pAdv->start();
+        Serial.printf("[BLE] Advertising as \"%s\"\n", deviceName.c_str());
+        Serial.printf("[BLE] Service UUID : %s\n", ROBOT_SERVICE_UUID);
+    } else {
+        Serial.println("[BLE] Stack up, phone app off (not advertising).");
+    }
 #else
     Serial.println("[BLE] Disabled — set #define BLE_ENABLED in config.h to activate.");
 #endif
@@ -188,6 +193,7 @@ void BLEManager::_onWeaponWrite(bool active) {
 
 void BLEManager::setDeviceName(const String& name) {
 #ifdef BLE_ENABLED
+    if (!_started) return;
     NimBLEAdvertising* pAdv = NimBLEDevice::getAdvertising();
     pAdv->stop();
     NimBLEAdvertisementData scanData;
@@ -205,11 +211,11 @@ void BLEManager::setEnabled(bool enabled) {
         // Immediately zero drive so robot doesn't keep moving on BLE lock-out.
         if (_driveCallback) _driveCallback(0.0f, 0.0f);
 #ifdef BLE_ENABLED
-        NimBLEDevice::stopAdvertising();
+        if (_started) NimBLEDevice::stopAdvertising();
 #endif
     } else {
 #ifdef BLE_ENABLED
-        NimBLEDevice::startAdvertising();
+        if (_started) NimBLEDevice::startAdvertising();
 #endif
     }
 }

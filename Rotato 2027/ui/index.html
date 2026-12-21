@@ -146,6 +146,9 @@
     #battery-bar { height: 100%; width: 0%; background: var(--green); transition: width .4s; }
     #battery-pct { font-family: var(--display); color: var(--ink); font-size: 1rem; }
     #battery-v { font-size: .72rem; color: var(--muted); }
+    #batt-ack-ic { display: none; width: 16px; height: 16px; margin-left: -2px; border-radius: 50%; border: 1.5px solid var(--cyan); color: var(--cyan);
+                   font: 700 10px/1 var(--font); letter-spacing: 0; text-transform: none; place-items: center; cursor: pointer; }
+    #batt-ack-ic.on { display: inline-grid; }
     #conn-dot .dot { width: 8px; height: 8px; background: var(--danger); }
     #conn-dot.connected .dot { background: var(--green); }
     #conn-dot.connected { color: var(--ink); }
@@ -514,6 +517,15 @@
     .settings-input::placeholder { color: var(--dim); }
     .settings-input:focus { outline: none; border-bottom-color: var(--gold); background: var(--surface-3); }
     .settings-input.mono { font-family: var(--mono); }
+    .pw-wrap { position: relative; }
+    .pw-wrap .settings-input { padding-right: 52px; }
+    .pw-eye {
+      position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+      width: 42px; height: 40px; border: 0; background: none; color: var(--muted); cursor: pointer;
+      display: grid; place-items: center;
+    }
+    .pw-eye:hover, .pw-eye.on { color: var(--ink); }
+    .pw-eye svg.i { width: 20px; height: 20px; }
 
     .toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
     .toggle-row .t-text { display: flex; flex-direction: column; gap: 2px; }
@@ -541,6 +553,38 @@
     .s-btn-primary:active, .s-btn-danger:active, .s-btn-ghost:active { transform: scale(.98); }
     button:disabled { opacity: .4; cursor: not-allowed; }
     .s-btn-primary:disabled:hover { background: var(--hi); color: var(--on-hi); }
+
+    /* Hotspot channel survey */
+    .apch-survey { display: flex; flex-direction: column; gap: 6px; }
+    .apch-row { display: grid; grid-template-columns: 3.2em minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 9px 12px; background: var(--surface-2); border-left: 3px solid transparent; }
+    .apch-row.best { border-left-color: var(--green); }
+    .apch-row .ch { font: 700 1.05rem var(--display); }
+    .apch-bar { height: 8px; background: var(--surface-3); position: relative; }
+    .apch-bar > i { position: absolute; inset: 0 auto 0 0; background: var(--warn); }
+    .apch-row.best .apch-bar > i { background: var(--green); }
+    .apch-row .meta { color: var(--muted); font-size: .84rem; white-space: nowrap; }
+
+    /* Lights tab — one row per robot event */
+    .led-list { display: flex; flex-direction: column; gap: 6px; }
+    .led-row {
+      display: grid; grid-template-columns: minmax(0, 1fr) 150px 48px auto; gap: 10px; align-items: center;
+      padding: 10px 12px; background: var(--surface-2); border-left: 3px solid transparent; transition: border-color .2s;
+    }
+    .led-row.now { border-left-color: var(--cyan); }
+    .led-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .led-name .t-title { font-weight: 650; }
+    .led-row.now .led-name .t-title::after { content: "● now"; margin-left: 8px; color: var(--cyan); font: 700 .75rem var(--display); letter-spacing: .08em; text-transform: uppercase; }
+    .led-row select.settings-input { padding: 10px 12px; background: var(--surface-3); }
+    .led-color { width: 48px; height: 40px; padding: 0; border: 0; background: none; cursor: pointer; }
+    .led-color.no-color { visibility: hidden; }
+    .led-row .led-rainbow { display: none; width: 40px; height: 32px; margin: 0 4px; border-radius: 2px; background: linear-gradient(90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
+    .led-row.is-rainbow .led-rainbow { display: block; }
+    .led-row.is-rainbow .led-color { display: none; }
+    .led-row .s-btn-ghost { padding: 10px 14px; background: var(--surface-3); }
+    @media (max-width: 560px) {
+      .led-row { grid-template-columns: minmax(0, 1fr) 48px auto; }
+      .led-name { grid-column: 1 / -1; }
+    }
 
     .esc-status-pill { font: 700 .9rem/1 var(--display); font-stretch: condensed; letter-spacing: .08em; text-transform: uppercase; padding: 6px 11px; border-radius: 2px; white-space: nowrap; }
     .esc-status-ok   { color: var(--on-accent); background: var(--green); }
@@ -662,6 +706,9 @@
     <symbol id="i-key" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6M15.5 7.5l3 3L22 7l-3-3"/></symbol>
     <symbol id="i-gauge" viewBox="0 0 24 24"><path d="m12 14 4-4"/><path d="M3.3 19a10 10 0 1 1 17.4 0"/></symbol>
     <symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></symbol>
+    <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 18h6M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1V17h6v-.2c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2z"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M9.9 4.2A10 10 0 0 1 12 4c6.4 0 10 7 10 7a17 17 0 0 1-2.2 3.2M6.6 6.6A17 17 0 0 0 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2M2 2l20 20"/></symbol>
     <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
   </svg>
 
@@ -681,6 +728,7 @@
         <span class="chip" id="battery-wrap" title="Robot battery">
           <span id="battery-bar-bg"><span id="battery-bar"></span></span>
           <span id="battery-pct">--%</span><span class="lbl mono" id="battery-v"></span>
+          <span id="batt-ack-ic" role="button" aria-label="Battery alert silenced" title="Battery alert silenced (USB power) until the robot reboots. Click to change.">i</span>
         </span>
         <span class="chip" id="conn-dot" title="Connection to the robot"><i class="dot"></i><span class="lbl lbl-off">Offline</span><span class="lbl lbl-on">Live</span></span>
       </div>
@@ -756,6 +804,7 @@
           <button class="tab" data-tab="ble"><svg class="i"><use href="#i-bt"/></svg>Bluetooth</button>
           <button class="tab" data-tab="wifi"><svg class="i"><use href="#i-wifi"/></svg>Network</button>
           <button class="tab" data-tab="battery"><svg class="i"><use href="#i-batt"/></svg>Battery</button>
+          <button class="tab" data-tab="lights"><svg class="i"><use href="#i-bulb"/></svg>Lights</button>
           <button class="tab" data-tab="firmware"><svg class="i"><use href="#i-chip"/></svg>Firmware</button>
           <button class="tab" data-tab="wpfl"><svg class="i"><use href="#i-bot"/></svg>WPFL</button>
         </nav>
@@ -871,10 +920,10 @@
         <div class="tab-content" id="tab-ble">
           <div class="card">
             <div class="toggle-row">
-              <div class="t-text"><span class="t-title">Phone app control</span><span class="setting-desc">Accept drive commands from the Rotato phone app over Bluetooth. Turning it off stops any app-driven motion immediately.</span></div>
-              <label class="toggle-switch"><input type="checkbox" id="ble-enabled" checked><span class="toggle-track"></span></label>
+              <div class="t-text"><span class="t-title">Phone app control</span><span class="setting-desc">Lets the Rotato phone app find and drive the robot over Bluetooth. Saved on the robot. Off by default, because Bluetooth slows down home WiFi. Turning it off stops any app-driven motion immediately.</span></div>
+              <label class="toggle-switch"><input type="checkbox" id="ble-enabled"><span class="toggle-track"></span></label>
             </div>
-            <div class="tip">💡 <span>Bluetooth and WiFi share the same radio. Turning this off can lower lag on busy networks.</span></div>
+            <div class="tip" id="bt-power-note">💡 <span>Bluetooth and WiFi share the same radio.</span></div>
           </div>
 
           <div class="card">
@@ -995,7 +1044,10 @@
             </div>
             <div class="field">
               <div class="field-label">Hotspot password</div>
-              <input class="settings-input" type="password" id="identity-ap-pass" placeholder="8–63 characters (leave blank to keep it)" maxlength="63" autocomplete="new-password">
+              <div class="pw-wrap">
+                <input class="settings-input" type="password" id="identity-ap-pass" placeholder="8–63 characters (leave blank to keep it)" maxlength="63" autocomplete="new-password">
+                <button type="button" class="pw-eye" data-for="identity-ap-pass" aria-label="Show password" title="Show password"><svg class="i"><use href="#i-eye"/></svg></button>
+              </div>
               <span class="field-error" id="identity-pass-error"></span>
             </div>
             <div class="field">
@@ -1004,13 +1056,35 @@
             </div>
             <div class="field">
               <div class="field-label">WiFi password</div>
-              <input class="settings-input" type="password" id="wifi-pass" placeholder="WiFi password" autocomplete="off">
+              <div class="pw-wrap">
+                <input class="settings-input" type="password" id="wifi-pass" placeholder="WiFi password" autocomplete="off">
+                <button type="button" class="pw-eye" data-for="wifi-pass" aria-label="Show password" title="Show password"><svg class="i"><use href="#i-eye"/></svg></button>
+              </div>
               <span class="field-error" id="wifi-error"></span>
             </div>
             <div class="btn-row">
               <button class="s-btn-primary" id="wifi-save">Save &amp; reboot</button>
               <button class="s-btn-danger" id="wifi-forget">Forget WiFi &amp; use hotspot</button>
             </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3><span class="ic"><svg class="i"><use href="#i-radar"/></svg></span>Hotspot channel<button type="button" class="info" aria-label="More info" data-tip="The 2.4 GHz channel of the robot’s own hotspot. &lt;em&gt;Auto&lt;/em&gt; listens for other WiFi when the robot starts and picks the quietest of channels 1, 6 and 11. Pick a fixed channel if you know which one is free, for example at an event.">i</button></h3>
+              <span class="esc-status-pill esc-status-ok" id="apch-now">● –</span>
+            </div>
+            <div class="radio-group" id="apch-group">
+              <label><input type="radio" name="apch" value="0"><span class="pill">Auto</span></label>
+              <label><input type="radio" name="apch" value="1"><span class="pill">1</span></label>
+              <label><input type="radio" name="apch" value="6"><span class="pill">6</span></label>
+              <label><input type="radio" name="apch" value="11"><span class="pill">11</span></label>
+            </div>
+            <div class="setting-desc" id="apch-desc"></div>
+            <div class="field">
+              <div class="field-label">What the robot hears</div>
+              <div class="apch-survey" id="apch-survey"><div class="bt-empty">No survey yet. Press Scan.</div></div>
+            </div>
+            <button class="s-btn-ghost" id="apch-scan">🔍 Scan</button>
           </div>
         </div>
 
@@ -1042,6 +1116,13 @@
               <span class="setting-desc mono" id="batt-live-adc-disp">GPIO: – V</span>
             </div>
             <div class="batt-live-voltage" id="batt-live-v">–.– V</div>
+            <div class="toggle-row" id="batt-ack-row" style="display:none">
+              <div class="t-text">
+                <span class="t-title">Running on USB power</span>
+                <span class="setting-desc">Silences the battery-low light so the other light behaviours show. Not saved: the alert comes back after a reboot, or by itself once a charged battery is connected.</span>
+              </div>
+              <label class="toggle-switch"><input type="checkbox" id="batt-ack"><span class="toggle-track"></span></label>
+            </div>
           </div>
 
           <div class="card">
@@ -1071,6 +1152,31 @@
             <input class="settings-input mono" type="number" id="batt-ratio-input" min="1.0" max="10.0" step="0.01" value="3.00">
             <div class="batt-preview">Preview: <span id="batt-ratio-preview">–</span></div>
             <button class="s-btn-primary" id="batt-apply-btn">Apply &amp; save ratio</button>
+          </div>
+        </div>
+
+        <!-- ── Lights (RGB status LED) ────────────────────────────────── -->
+        <div class="tab-content" id="tab-lights">
+          <div class="card">
+            <div class="card-head">
+              <h3><span class="ic"><svg class="i"><use href="#i-bulb"/></svg></span>Status light<button type="button" class="info" aria-label="More info" data-tip="The RGB LED on the robot board shows what the robot is doing. When several things happen at once, the one highest in the list below wins.">i</button></h3>
+              <span class="esc-status-pill esc-status-ok" id="led-now">● –</span>
+            </div>
+            <div class="field">
+              <div class="field-label">Brightness</div>
+              <div class="range-row">
+                <input type="range" id="led-brightness" min="0" max="100" value="40" step="5">
+                <span class="range-value" id="led-brightness-val">40%</span>
+              </div>
+              <div class="setting-desc">0% turns the light off. Saved on the robot.</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3><span class="ic"><svg class="i"><use href="#i-sliders"/></svg></span>Behaviours</h3>
+            <div class="setting-desc">Pick an effect and a color for each situation. Changes are saved on the robot and shown on the LED for a few seconds; <em>Test</em> shows one again.</div>
+            <div class="led-list" id="led-list"></div>
+            <button class="s-btn-ghost" id="led-reset">Reset to defaults</button>
           </div>
         </div>
 
@@ -1166,6 +1272,7 @@
         if (wasConnectedOnce) hudToast('Back online', 'Connection restored');
         wasConnectedOnce = true;
         // Weapon acceleration is stored on the robot and arrives in status.
+        sendJSON({ type: 'led_get' });   // RGB LED behaviours (Settings → Lights)
       };
 
       ws.onclose = () => {
@@ -1192,6 +1299,9 @@
           else if (data.type === 'robots') handleRobotsList(data);
           else if (data.type === 'bt') handleBtInfo(data);
           else if (data.type === 'bt_nearby') handleBtNearby(data);
+          else if (data.type === 'led') handleLedConfig(data);
+          else if (data.type === 'passwords') handlePasswords(data);
+          else if (data.type === 'wifi_survey') handleWifiSurvey(data);
           else updateStatus(data);
         } catch(e) {
           console.warn('[WS] Bad JSON:', event.data);
@@ -1218,6 +1328,31 @@
       document.getElementById('battery-pct').textContent = pct + '%';
       document.getElementById('battery-v').textContent = _battVStr ? _battVoltage.toFixed(1) + ' V' : '';
       document.getElementById('battery-wrap').title = 'Robot battery ' + _battVStr + pct + '%';
+
+      // Hotspot channel: setting (0 = auto) and channel in use (0 = on home WiFi)
+      if (typeof data.apChSet === 'number') showApChannel(data.apChSet, data.apCh || 0);
+
+      // Bluetooth on demand: phone app setting + what Bluetooth costs right now
+      if (typeof data.bleApp === 'boolean') {
+        const bleBox = document.getElementById('ble-enabled');
+        if (document.activeElement !== bleBox) bleBox.checked = data.bleApp;
+      }
+      if (typeof data.btOn === 'boolean') {
+        const note = document.getElementById('bt-power-note');
+        note.classList.toggle('warn', data.btOn && !!data.sta);
+        note.innerHTML = !data.btOn
+          ? '💡 <span>Bluetooth is off, so WiFi runs at full speed. It turns on when you pair a controller, scan for nearby devices or turn on the phone app.</span>'
+          : data.sta
+            ? '⚠ <span>Bluetooth is on, so the robot’s home-WiFi connection runs in power-save mode and controls can lag. For the lowest lag drive on the robot’s own hotspot, or forget the controllers, turn off the phone app and reboot.</span>'
+            : '💡 <span>Bluetooth is on. On the robot’s own hotspot that adds very little lag.</span>';
+      }
+
+      // Battery-low alert acknowledged (USB power) — robot keeps it until reboot
+      const battAck = !!data.battAck;
+      document.getElementById('batt-ack-ic').classList.toggle('on', battAck);
+      document.getElementById('batt-ack-row').style.display = (battAck || pct <= 15) ? '' : 'none';
+      const ackBox = document.getElementById('batt-ack');
+      if (document.activeElement !== ackBox) ackBox.checked = battAck;
 
       // Safety indicator
       const safetyDot = document.getElementById('safety-dot');
@@ -1253,6 +1388,9 @@
         robotDriveReversed = data.driveReversed;
         document.getElementById('drive-reversed').checked = robotDriveReversed;
       }
+
+      // RGB LED: which behaviour is showing right now
+      if (typeof data.ledNow === 'string') showLedNow(data.ledNow);
 
       // Weapon acceleration is stored on the robot too: same rule.
       if (typeof data.weaponRampMs === 'number' &&
@@ -1364,7 +1502,6 @@
       document.getElementById('deadzone').value              = appSettings.deadzone;
       document.getElementById('deadzone-val').textContent    = appSettings.deadzone + '%';
       if (robotDriveReversed !== null) document.getElementById('drive-reversed').checked = robotDriveReversed;
-      document.getElementById('ble-enabled').checked         = appSettings.bleEnabled;
       document.getElementById('ch-drive-name').value         = appSettings.channelDrive;
       document.getElementById('ch-weapon-name').value        = appSettings.channelWeapon;
       // Weapon acceleration
@@ -1813,6 +1950,99 @@
     document.getElementById('settings-btn').addEventListener('click', () => {
       settingsOverlay.classList.add('open');
     });
+    // ── Hotspot channel (Settings → Network) ─────────────────────────────────
+    let apChSet = null;
+    function showApChannel(set, inUse) {
+      if (apChSet !== set) {
+        apChSet = set;
+        const r = document.querySelector(`input[name=apch][value="${set}"]`);
+        if (r) r.checked = true;
+      }
+      document.getElementById('apch-now').textContent = inUse ? `● Channel ${inUse}` : '● Home WiFi';
+      document.getElementById('apch-desc').textContent = inUse
+        ? (set ? `Fixed on channel ${set}.` : `Auto: channel ${inUse} was the quietest when the robot started.`)
+        : 'The robot is on your home WiFi, so your router sets the channel. This setting is used when the robot runs its own hotspot.';
+    }
+    function handleWifiSurvey(d) {
+      const btn = document.getElementById('apch-scan');
+      btn.disabled = !!d.scanning;
+      btn.textContent = d.scanning ? 'Scanning…' : '🔍 Scan';
+      const box = document.getElementById('apch-survey');
+      if (!d.have) {
+        box.innerHTML = '<div class="bt-empty">' + (d.scanning ? 'Listening…' : 'No survey yet. Press Scan.') + '</div>';
+        return;
+      }
+      // Bar = overlapping WiFi energy, -95 dBm (quiet) … -35 dBm (very busy)
+      box.innerHTML = d.channels.map(c => {
+        const pct = c.load == null ? 0 : Math.max(4, Math.min(100, (c.load + 95) / 60 * 100));
+        const meta = c.n ? `${c.n} network${c.n > 1 ? 's' : ''} · strongest ${c.best} dBm` : 'nothing heard';
+        return `<div class="apch-row${c.ch === d.pick ? ' best' : ''}">
+          <span class="ch">Ch ${c.ch}</span>
+          <span class="apch-bar"><i style="width:${pct}%"></i></span>
+          <span class="meta">${meta}${c.ch === d.pick ? ' · quietest' : ''}</span></div>`;
+      }).join('') + `<div class="setting-desc">${d.ageS < 5 ? 'Just now' : 'Scanned ' + Math.round(d.ageS / 60) + ' min ago'}.</div>`;
+    }
+    document.querySelectorAll('input[name=apch]').forEach(r => r.addEventListener('change', () => {
+      const ch = parseInt(r.value);
+      const label = ch ? 'channel ' + ch : 'Auto';
+      if (!confirm(`Set the hotspot to ${label}? If you are connected to the robot’s hotspot, it restarts and you’ll need to reconnect.`)) {
+        const prev = document.querySelector(`input[name=apch][value="${apChSet}"]`);
+        if (prev) prev.checked = true;
+        return;
+      }
+      sendJSON({ type: 'ap_channel', ch });
+    }));
+    document.getElementById('apch-scan').addEventListener('click', () => {
+      if (!confirm('Scan for other WiFi? The connection pauses for about 2 seconds.')) return;
+      sendJSON({ type: 'wifi_survey', rescan: true });
+    });
+
+    // Show / hide passwords. Showing also asks the robot for the saved ones and
+    // puts them in the field's hint — the field stays blank, so "blank = keep".
+    const PW_FIELDS = { 'identity-ap-pass': 'ap', 'wifi-pass': 'wifi' };
+    let savedPasswords = null;
+    function setPwHint(id) {
+      const el = document.getElementById(id);
+      if (!el.dataset.ph) el.dataset.ph = el.placeholder;
+      const shown = el.type === 'text';
+      if (!shown || !savedPasswords) { el.placeholder = el.dataset.ph; return; }
+      const v = savedPasswords[PW_FIELDS[id]];
+      el.placeholder = v ? 'Current: ' + v : (id === 'wifi-pass' ? 'No WiFi saved' : el.dataset.ph);
+      if (id === 'wifi-pass') {
+        const ss = document.getElementById('wifi-ssid');
+        if (!ss.dataset.ph) ss.dataset.ph = ss.placeholder;
+        ss.placeholder = savedPasswords.ssid ? 'Current: ' + savedPasswords.ssid : ss.dataset.ph;
+      }
+    }
+    function handlePasswords(d) {
+      savedPasswords = d;
+      Object.keys(PW_FIELDS).forEach(setPwHint);
+    }
+    document.querySelectorAll('.pw-eye').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const el = document.getElementById(btn.dataset.for);
+        const show = el.type === 'password';
+        el.type = show ? 'text' : 'password';
+        btn.classList.toggle('on', show);
+        btn.title = btn.ariaLabel = show ? 'Hide password' : 'Show password';
+        btn.querySelector('use').setAttribute('href', show ? '#i-eye-off' : '#i-eye');
+        if (show) sendJSON({ type: 'show_passwords' });   // fresh copy every time
+        setPwHint(btn.dataset.for);
+        if (!show && btn.dataset.for === 'wifi-pass') {
+          const ss = document.getElementById('wifi-ssid');
+          if (ss.dataset.ph) ss.placeholder = ss.dataset.ph;
+        }
+      });
+    });
+
+    // Battery alert acknowledge (USB power) — not saved on the robot
+    document.getElementById('batt-ack').addEventListener('change', e => {
+      sendJSON({ type: 'battery_ack', ack: e.target.checked });
+    });
+    document.getElementById('batt-ack-ic').addEventListener('click', () => {
+      settingsOverlay.classList.add('open');
+      showTab(document.querySelector('.settings-tabs .tab[data-tab="battery"]'));
+    });
     document.getElementById('settings-close').addEventListener('click', () => {
       settingsOverlay.classList.remove('open');
       _battDirty = false;
@@ -1850,7 +2080,7 @@
       document.getElementById('settings-section-title').textContent = tab.textContent.trim();
       document.querySelector('.settings-scroll').scrollTop = 0;
       tab.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
-      if (tab.dataset.tab === 'wifi') scanRobots();
+      if (tab.dataset.tab === 'wifi') { scanRobots(); sendJSON({ type: 'wifi_survey' }); }
     }
     document.querySelectorAll('.settings-tabs .tab').forEach(tab => {
       tab.addEventListener('click', () => showTab(tab));
@@ -1902,11 +2132,80 @@
       if (confirm('Forget all paired game controllers?')) sendJSON({ type: 'gamepad_forget' });
     });
 
+    // ── Lights: RGB status LED behaviours (stored on the robot) ────────────────
+    // Highest priority first — same order the robot uses.
+    const LED_EVENTS = [
+      ['boot',      'Booting',                  'Power-on, while the weapon ESC arms'],
+      ['weapon',    'Weapon spinning',          ''],
+      ['battery',   'Battery low',              'Low or no battery'],
+      ['pairing',   'Pairing a controller',     'After pressing “Pair controller”'],
+      ['gamepad',   'Controller connected',     ''],
+      ['connected', 'Browser or app connected', 'No controller'],
+      ['idle',      'Idle',                     'Nobody connected'],
+    ];
+    const LED_EFFECTS = [
+      ['off', 'Off'], ['solid', 'Solid'], ['breathe', 'Breathe'], ['blink', 'Blink'],
+      ['strobe', 'Strobe'], ['double', 'Double blink'], ['rainbow', 'Rainbow'],
+    ];
+    (function buildLedRows() {
+      const list = document.getElementById('led-list');
+      const opts = LED_EFFECTS.map(([k, n]) => `<option value="${k}">${n}</option>`).join('');
+      list.innerHTML = LED_EVENTS.map(([k, name, desc]) => `
+        <div class="led-row" data-ev="${k}">
+          <div class="led-name"><span class="t-title">${name}</span>${desc ? `<span class="setting-desc">${desc}</span>` : ''}</div>
+          <select class="settings-input led-effect" aria-label="${name} effect">${opts}</select>
+          <span><input type="color" class="led-color" aria-label="${name} color" value="#ffffff"><span class="led-rainbow" title="Rainbow uses every color"></span></span>
+          <button type="button" class="s-btn-ghost led-test">Test</button>
+        </div>`).join('');
+      list.querySelectorAll('.led-row').forEach(row => {
+        const ev = row.dataset.ev, sel = row.querySelector('.led-effect'), col = row.querySelector('.led-color');
+        const send = () => { styleLedRow(row); sendJSON({ type: 'led_set', event: ev, effect: sel.value, color: col.value }); };
+        sel.addEventListener('change', send);
+        col.addEventListener('change', send);
+        row.querySelector('.led-test').addEventListener('click', () => sendJSON({ type: 'led_test', event: ev }));
+      });
+    })();
+    function styleLedRow(row) {
+      const eff = row.querySelector('.led-effect').value;
+      row.classList.toggle('is-rainbow', eff === 'rainbow');
+      row.querySelector('.led-color').classList.toggle('no-color', eff === 'off');
+    }
+    function handleLedConfig(d) {
+      const br = document.getElementById('led-brightness');
+      if (document.activeElement !== br && typeof d.brightness === 'number') {
+        br.value = d.brightness;
+        document.getElementById('led-brightness-val').textContent = d.brightness + '%';
+      }
+      document.querySelectorAll('#led-list .led-row').forEach(row => {
+        const e = d.events && d.events[row.dataset.ev];
+        if (!e) return;
+        const sel = row.querySelector('.led-effect'), col = row.querySelector('.led-color');
+        if (document.activeElement !== sel) sel.value = e.effect;
+        if (document.activeElement !== col) col.value = e.color;
+        styleLedRow(row);
+      });
+    }
+    function showLedNow(key) {
+      const ev = LED_EVENTS.find(e => e[0] === key);
+      document.getElementById('led-now').textContent = '● ' + (ev ? ev[1] : '–');
+      document.querySelectorAll('#led-list .led-row').forEach(r => r.classList.toggle('now', r.dataset.ev === key));
+    }
+    document.getElementById('led-brightness').addEventListener('input', e => {
+      document.getElementById('led-brightness-val').textContent = e.target.value + '%';
+    });
+    document.getElementById('led-brightness').addEventListener('change', e => {
+      sendJSON({ type: 'led_brightness', value: parseInt(e.target.value) });
+    });
+    document.getElementById('led-reset').addEventListener('click', () => {
+      if (confirm('Reset every light behaviour and the brightness to the defaults?')) sendJSON({ type: 'led_reset' });
+    });
+
     const GAMEPAD_LABELS = {
       connected:  ['● Connected',              'esc-status-ok'],
       pairing:    ['● Pairing — press pair button', 'esc-status-warn'],
       connecting: ['● Connecting…',            'esc-status-warn'],
       searching:  ['● Not connected',          'esc-status-warn'],
+      unpaired:   ['● No controller paired',   'esc-status-warn'],
       disabled:   ['● Disabled in firmware',   'esc-status-warn'],
     };
     let gpKnown = false;         // first status seen (no "connected" title on page load)

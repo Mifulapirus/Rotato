@@ -76,6 +76,17 @@ public:
     // Returns the currently active AP password (custom or compiled-in default).
     String getApPassword() const { return _apPassword; }
 
+    // Home WiFi saved in NVS (empty strings if none) — for "show password" in the UI.
+    void getSavedWifi(String& ssid, String& pass) const;
+
+    // Station mode: print RSSI / channel / power-save to Serial (no-op in AP mode).
+    void logLink() const;
+
+    // WiFi modem sleep (station mode). Off = lowest lag on a home network, but
+    // ESP-IDF requires it ON while Bluetooth runs (the chip aborts otherwise),
+    // so call setPowerSave(true) BEFORE starting Bluetooth.
+    void setPowerSave(bool on);
+
     // Returns the current WiFi mode (ACCESS_POINT or STATION)
     RobotWiFiMode getMode() const { return _mode; }
 
@@ -85,12 +96,40 @@ public:
     // Returns the full AP SSID (e.g. "Rotato-A3F2")
     String getSSID() const { return _apSSID; }
 
+    // ── Hotspot channel ──────────────────────────────────────────────────────
+    // Setting: 0 = auto (survey at boot, pick the quietest of 1 / 6 / 11) or a
+    // fixed channel 1–13. Saved in NVS; used the next time the hotspot starts.
+    uint8_t getApChannelSetting() const { return _apChSetting; }
+    uint8_t getApChannel() const        { return _apCh; }     // in use (0 = no hotspot)
+    // Save the setting. Returns true if the hotspot must restart to apply it.
+    bool    saveApChannel(uint8_t ch);
+
+    // Channel survey (what the robot hears on 1 / 6 / 11), for Settings → Network.
+    // startSurvey() begins a background scan (the link pauses ~2 s);
+    // pollSurvey() — call from loop() — returns true once new results are in.
+    void startSurvey();
+    bool pollSurvey();
+    bool surveyRunning() const { return _surveyRunning; }
+    void surveyJson(String& out) const;   // {"type":"wifi_survey",…}
+
 private:
     RobotWiFiMode _mode = RobotWiFiMode::ACCESS_POINT;
     String      _apSSID;       // active SSID (custom name or default)
     String      _defaultName;  // hardware-derived "Rotato-XXXX", never changes
     String      _apPassword;   // active AP password (custom or AP_PASSWORD)
     Preferences _prefs;        // NVS storage handle
+
+    struct ChannelLoad { uint8_t ch; uint8_t count; int8_t best; float load_mw; };
+    uint8_t     _apChSetting = 0;        // 0 = auto
+    uint8_t     _apCh        = 0;        // channel the hotspot runs on
+    uint8_t     _surveyPick  = 0;        // quietest channel in the last survey
+    ChannelLoad _survey[3]   = {};       // channels 1 / 6 / 11
+    bool        _haveSurvey  = false;
+    bool        _surveyRunning = false;
+    uint32_t    _surveyAt_ms = 0;
+
+    // Fold the current scan results (WiFi.SSID(i)…) into _survey / _surveyPick.
+    void analyseScan(int n);
 
     // Try to connect to saved WiFi network. Returns true if successful.
     bool connectToSavedNetwork();

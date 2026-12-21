@@ -41,7 +41,6 @@ static NimBLEAddress  s_pendingAddr;
 static volatile bool  s_havePending   = false;
 static NimBLEAddress  s_failedAddr;                  // last device that failed to connect
 static uint32_t       s_failed_ms     = 0;
-static uint32_t       s_bootPairUntil = 0;           // boot pairing window end
 
 // =============================================================================
 // NimBLE callbacks
@@ -80,14 +79,18 @@ void GamepadManager::begin() {
     NimBLEDevice::setSecurityAuth(true /*bond*/, false /*mitm*/, true /*secure connections*/);
     NimBLEDevice::setSecurityIOCap(BLE_HS_IO_NO_INPUT_OUTPUT);
 
-    s_bootPairUntil = millis() + GAMEPAD_BOOT_PAIR_WINDOW_MS;
     _phase = Phase::SEARCHING;
 
     xTaskCreatePinnedToCore(taskEntry, "gamepad", 8192, this, 1, nullptr, 0);
 
-    Serial.printf("[Pad] Gamepad support on — %d paired controller(s). "
-                  "New controllers accepted for %u s.\n",
-                  NimBLEDevice::getNumBonds(), (unsigned)(GAMEPAD_BOOT_PAIR_WINDOW_MS / 1000));
+    int bonds = NimBLEDevice::getNumBonds();
+    if (bonds > 0)
+        Serial.printf("[Pad] Gamepad support on — %d paired controller(s). Light reconnect scan "
+                      "(%u ms every %u ms).\n", bonds,
+                      (unsigned)GAMEPAD_RECONNECT_SCAN_WINDOW_MS, (unsigned)GAMEPAD_RECONNECT_SCAN_INTERVAL_MS);
+    else
+        Serial.println("[Pad] Gamepad support on — no controller paired, not scanning. "
+                       "Press \"Pair controller\" in the web UI to pair one.");
 }
 
 void GamepadManager::startPairing() {
@@ -107,9 +110,7 @@ bool GamepadManager::isPairingRequested() const {
 }
 
 bool GamepadManager::acceptingNewControllers() const {
-    return isPairingRequested()
-        || (int32_t)(s_bootPairUntil - millis()) > 0
-        || NimBLEDevice::getNumBonds() == 0;
+    return isPairingRequested();   // only after "Pair controller" in the web UI
 }
 
 const char* GamepadManager::statusStr() const {
@@ -118,7 +119,10 @@ const char* GamepadManager::statusStr() const {
         case Phase::CONNECTING: return "connecting";
         case Phase::CONNECTED:  return "connected";
         case Phase::SEARCHING:
-        default:                return isPairingRequested() ? "pairing" : "searching";
+        default:
+            if (isPairingRequested())             return "pairing";
+            if (NimBLEDevice::getNumBonds() == 0) return "unpaired";   // not scanning at all
+            return "searching";
     }
 }
 
@@ -343,9 +347,28 @@ void GamepadManager::taskLoop() {
     NimBLEScan* scan = NimBLEDevice::getScan();
     scan->setScanCallbacks(&s_scanCB, false);
     scan->setActiveScan(true);             // needed to receive the controller's name
-    scan->setInterval(GAMEPAD_SCAN_INTERVAL_MS);
-    scan->setWindow(GAMEPAD_SCAN_WINDOW_MS);
     scan->setMaxResults(0);                // don't store results — we act in the callback
+
+    // WiFi first: scan only as hard as the situation needs (see config.h).
+    enum class ScanMode : uint8_t { OFF, RECONNECT, FAST };
+    ScanMode scanMode = ScanMode::OFF;
+    auto applyScan = [&](ScanMode want) {
+        if (want != scanMode) {
+            if (scan->isScanning()) scan->stop();
+            if (want == ScanMode::FAST) {
+                scan->setInterval(GAMEPAD_PAIR_SCAN_INTERVAL_MS);
+                scan->setWindow(GAMEPAD_PAIR_SCAN_WINDOW_MS);
+            } else if (want == ScanMode::RECONNECT) {
+                scan->setInterval(GAMEPAD_RECONNECT_SCAN_INTERVAL_MS);
+                scan->setWindow(GAMEPAD_RECONNECT_SCAN_WINDOW_MS);
+            }
+            static const char* const NAMES[] = { "off", "reconnect (light)", "fast" };
+            Serial.printf("[Pad] Scan: %s\n", NAMES[(int)want]);
+            scanMode = want;
+        }
+        if (want == ScanMode::OFF) { if (scan->isScanning()) scan->stop(); }
+        else if (!scan->isScanning()) scan->start(SCAN_PERIOD_MS, false, true);
+    };
 
     s_client = NimBLEDevice::createClient();
     s_client->setClientCallbacks(&s_clientCB, false);
@@ -471,15 +494,17 @@ void GamepadManager::taskLoop() {
                     if (s_client->isConnected()) s_client->disconnect();
                     _phase = Phase::SEARCHING;
                 }
-            } else if (!scan->isScanning()) {
-                scan->start(SCAN_PERIOD_MS, false, true);
+            } else if (isPairingRequested() || BtNearby::scanWanted()) {
+                applyScan(ScanMode::FAST);          // user asked: pairing / "Nearby devices"
+            } else if (NimBLEDevice::getNumBonds() > 0) {
+                applyScan(ScanMode::RECONNECT);     // wait for the paired controller, lightly
+            } else {
+                applyScan(ScanMode::OFF);           // nothing paired: leave the radio to WiFi
             }
         } else if (_phase == Phase::CONNECTED) {
             // Normally no scanning while connected. The UI's "Nearby devices"
             // scan is the exception (time-limited by BtNearby).
-            bool want = BtNearby::scanWanted();
-            if (want && !scan->isScanning())      scan->start(SCAN_PERIOD_MS, false, true);
-            else if (!want && scan->isScanning()) scan->stop();
+            applyScan(BtNearby::scanWanted() ? ScanMode::FAST : ScanMode::OFF);
         }
 
         vTaskDelay(pdMS_TO_TICKS(TASK_PERIOD_MS));

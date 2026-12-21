@@ -41,6 +41,10 @@
 // See the "On-board status LED" section below for what the blink patterns mean.
 #define HAS_ONBOARD_LED
 
+// Addressable RGB LED D2 on the robot board (PIN_STATUS_LED). Its effects and
+// colors are set in the web UI (Settings → Lights). See "RGB status LED" below.
+#define HAS_RGB_LED
+
 // ── Pin Definitions ──────────────────────────────────────────────────────────
 //
 // Rotato 2027 board — ESP32 D1 Mini (U2, ESP32-WROOM-32) + AT8236 (U1).
@@ -68,7 +72,7 @@
 #define PIN_RIGHT_IN2     23  // AT8236 BIN2
 #define PIN_MOTOR_WEAPON  17  // Weapon ESC signal (M4)
 #define PIN_BUZZER         5  // Passive buzzer BZ1 (GPIO5 is a strapping pin — fine as output)
-#define PIN_STATUS_LED    16  // Addressable RGB LED D2 (WS2812-style, 1 pixel) — not used yet
+#define PIN_STATUS_LED    16  // Addressable RGB LED D2 (WS2812-style, 1 pixel) — see RgbLed.h
 #define PIN_I2C_SDA       21  // J3 expansion connector — not used yet
 #define PIN_I2C_SCL       22  // J3 expansion connector — not used yet
 #define PIN_BOOT_BUTTON    0  // D1 Mini BOOT button (active LOW, hold 3s to clear WiFi)
@@ -239,6 +243,26 @@
 //
 #define STATUS_LED_LOW_BATT_PCT   15   // battery % at or below which "battery low" shows
 
+// ── RGB status LED (D2, LiteOn LTST-E563C on GPIO16) ─────────────────────────
+//
+// Follows the same priority order as the blue LED above, plus a "booting" phase
+// first. Each event's effect and color is chosen in Settings → Lights (saved on
+// the robot). Fresh-robot defaults:
+//
+//   Event                          Default
+//   ─────────────────────────────  ───────────────────────────
+//   Booting                        Rainbow
+//   Weapon spinning                Red strobe
+//   Battery low (or no battery)    Orange double blink
+//   Controller pairing             Blue blink
+//   Game controller connected      Purple, solid
+//   Browser / app connected        Green, solid
+//   Idle, nobody connected         Cyan breathe
+//
+#define RGB_LED_BRIGHTNESS_DEFAULT  40     // % — a 5050 LED at 100% is very bright
+#define RGB_BOOT_MIN_MS             4000   // show the "booting" behaviour at least this long
+// #define RGB_LED_ORDER_RGB               // uncomment if red and green come out swapped
+
 // ── Game Controller (Xbox Wireless Controller over Bluetooth LE) ──────────────
 //
 // Supported: Xbox Wireless Controller (Series X|S model 1914, and Xbox One
@@ -246,14 +270,18 @@
 // firmware uses Classic Bluetooth only and will not show up — update it with
 // the Xbox Accessories app first.
 //
-// PAIRING: hold the small pair button on top of the controller until the Xbox
-// logo flashes fast. The robot accepts a NEW controller when:
-//   - no controller has been paired yet, or
-//   - during the first GAMEPAD_BOOT_PAIR_WINDOW_MS after power-on, or
-//   - after you press "Pair controller" in the web UI (Settings → Bluetooth).
-// Once paired, just press the Xbox button to reconnect — no pairing needed.
-// Outside those windows the robot ignores other people's controllers, so
+// PAIRING: press "Pair controller" in the web UI (Settings → Bluetooth), then
+// hold the small pair button on top of the controller until the Xbox logo
+// flashes fast. New controllers are ONLY accepted during that window, so
 // several robots can share a room.
+// Once paired, just press the Xbox button to reconnect — no pairing needed.
+//
+// WIFI FIRST: the ESP32 has one radio for WiFi and Bluetooth, and scanning
+// takes it away from WiFi. So the robot scans as little as it can:
+//   - no controller paired yet  → no scanning at all (fresh robots stay snappy)
+//   - paired, not connected     → a light "reconnect" scan (RECONNECT_* below)
+//   - pairing window open       → a fast scan (PAIR_* below), 60 s max
+//   - controller connected      → no scanning
 //
 // BUTTON MAPPING:
 //   Left stick           Drive (arcade: up = forward, sideways = turn)
@@ -268,15 +296,16 @@
 // connecting, and drive + weapon stop immediately if the controller disconnects.
 //
 #define GAMEPAD_NAME_FILTER          "Xbox"  // advertised name must contain this to pair
-#define GAMEPAD_BOOT_PAIR_WINDOW_MS  60000   // accept new controllers for 60 s after boot
 #define GAMEPAD_PAIR_WINDOW_MS       60000   // "Pair controller" button opens a 60 s window
 #define GAMEPAD_SPLIT_STICKS         false   // true = left stick Y drives, right stick X turns
 #define GAMEPAD_STICK_DEADZONE       0.12f   // ignore stick wobble near center (0–1)
 #define GAMEPAD_TRIGGER_DEADZONE     0.05f   // ignore trigger values below this (0–1)
 #define GAMEPAD_PRECISION_SCALE      0.4f    // drive multiplier while LB is held
 #define GAMEPAD_DPAD_SPEED           0.4f    // drive speed for D-pad driving
-#define GAMEPAD_SCAN_INTERVAL_MS     100     // BLE scan interval (ms)
-#define GAMEPAD_SCAN_WINDOW_MS       40      // time listening per interval (ms) — keeps WiFi responsive
+#define GAMEPAD_PAIR_SCAN_INTERVAL_MS       100   // pairing / "Nearby devices" scan: every 100 ms…
+#define GAMEPAD_PAIR_SCAN_WINDOW_MS         40    // …listen 40 ms (40% of the radio)
+#define GAMEPAD_RECONNECT_SCAN_INTERVAL_MS  1000  // paired controller not connected: every 1 s…
+#define GAMEPAD_RECONNECT_SCAN_WINDOW_MS    30    // …listen 30 ms (3% of the radio — WiFi first)
 #define GAMEPAD_UI_INTERVAL_MS       30      // min time between live controller updates to the browser
                                              // (~33/s; only sent when the input changed). The browser
                                              // smooths between updates, so going lower gains little.

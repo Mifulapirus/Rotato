@@ -6,6 +6,7 @@
 // Attribution required for ALL derivative works, including AI-generated code.
 
 #include "WebServerManager.h"
+#include <WiFi.h>
 #include "version_build.h"
 #include "web_ui_html.h"
 #include <Update.h>
@@ -152,6 +153,17 @@ void WebServerManager::broadcastStatus(uint8_t batteryPercent, float batteryVolt
     doc["driveReversed"]  = _driveReversed;
     doc["weaponRampMs"]   = _weaponRampMs;
     doc["weaponCurve"]    = _weaponCurve;
+    doc["ledNow"]         = _ledNow;
+    doc["battAck"]        = _batteryAck;
+    doc["btOn"]           = _btOn;
+    doc["bleApp"]         = _bleApp;
+    doc["sta"]            = WiFi.getMode() == WIFI_STA;
+    doc["apChSet"]        = _apChSet;          // 0 = auto
+    doc["apCh"]           = _apCh;             // 0 = robot is on a home network
+    if (WiFi.getMode() == WIFI_STA) {          // robot on a home network: link to the router
+        doc["rssi"]       = WiFi.RSSI();
+        doc["wifiCh"]     = WiFi.channel();
+    }
     if (_hostname.length()) {
         doc["host"]       = _hostname;
         doc["hostTaken"]  = _hostTaken;
@@ -184,7 +196,7 @@ void WebServerManager::onWebSocketEvent(AsyncWebSocket* server,
             break;
 
         case WS_EVT_DATA:
-            handleWebSocketMessage(arg, data, len);
+            handleWebSocketMessage(client, arg, data, len);
             break;
 
         case WS_EVT_ERROR:
@@ -196,7 +208,7 @@ void WebServerManager::onWebSocketEvent(AsyncWebSocket* server,
     }
 }
 
-void WebServerManager::handleWebSocketMessage(void* arg, uint8_t* data, size_t len) {
+void WebServerManager::handleWebSocketMessage(AsyncWebSocketClient* client, void* arg, uint8_t* data, size_t len) {
     AwsFrameInfo* info = (AwsFrameInfo*)arg;
 
     // Only process complete, single-frame text messages
@@ -348,5 +360,29 @@ void WebServerManager::handleWebSocketMessage(void* arg, uint8_t* data, size_t l
         // ── {"type":"bt_scan"} — list nearby Bluetooth LE devices ─────────────
         else if (strcmp(type, "bt_scan") == 0) {
             if (_btScanCallback) _btScanCallback();
+        }
+        // ── Show saved passwords: {"type":"show_passwords"} — reply to this client only
+        else if (strcmp(type, "show_passwords") == 0) {
+            if (_passwordsCallback && client) client->text(_passwordsCallback());
+        }
+        // ── Hotspot channel: {"type":"ap_channel","ch":0} (0 = auto, 1–13 fixed)
+        else if (strcmp(type, "ap_channel") == 0) {
+            int ch = doc["ch"] | -1;
+            if (ch < 0 || ch > 13) return;
+            if (_apChannelCallback) _apChannelCallback(ch);
+        }
+        // ── Channel survey: {"type":"wifi_survey","rescan":true} ──────────────
+        else if (strcmp(type, "wifi_survey") == 0) {
+            if (_wifiSurveyCallback) _wifiSurveyCallback(doc["rescan"] | false);
+        }
+        // ── Battery alert acknowledge: {"type":"battery_ack","ack":true} ──────
+        else if (strcmp(type, "battery_ack") == 0) {
+            bool ack = doc["ack"] | false;
+            Serial.printf("[Web] Battery-low alert %s.\n", ack ? "acknowledged (USB power)" : "re-armed");
+            if (_batteryAckCallback) _batteryAckCallback(ack);
+        }
+        // ── RGB LED: {"type":"led_get"|"led_set"|"led_brightness"|"led_test"|"led_reset",…}
+        else if (strncmp(type, "led_", 4) == 0) {
+            if (_ledCommandCallback) _ledCommandCallback(type, doc.as<JsonVariantConst>());
         }    }
 }

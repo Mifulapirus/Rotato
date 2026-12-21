@@ -60,6 +60,10 @@ using BatteryCellsCallback  = std::function<void(uint8_t cells)>;
 using EscCalibrateCallback  = std::function<void()>;  // Trigger full-range ESC calibration
 using GamepadCommandCallback = std::function<void()>; // Gamepad pair / forget
 using DriveReverseCallback   = std::function<void(bool reversed)>;
+using BatteryAckCallback     = std::function<void(bool ack)>;   // silence the battery-low alert
+using PasswordsCallback      = std::function<String()>;   // JSON with the saved passwords
+using ApChannelCallback      = std::function<void(int ch)>;   // -1 = survey request, 0 = auto, 1–13 fixed
+using LedCommandCallback     = std::function<void(const char* type, JsonVariantConst msg)>; // "led_*" messages
 
 class WebServerManager {
 public:
@@ -89,6 +93,23 @@ public:
     void onDriveReverse(DriveReverseCallback cb)    { _driveReverseCallback = cb; }
     void onRobotsScan(GamepadCommandCallback cb)    { _robotsScanCallback = cb; }
     void onBtScan(GamepadCommandCallback cb)        { _btScanCallback = cb; }
+    void onLedCommand(LedCommandCallback cb)        { _ledCommandCallback = cb; }
+    void onBatteryAck(BatteryAckCallback cb)        { _batteryAckCallback = cb; }
+    // {"type":"show_passwords"} — the answer goes only to the browser that asked.
+    void onShowPasswords(PasswordsCallback cb)      { _passwordsCallback = cb; }
+    // {"type":"ap_channel","ch":0|1–13} and {"type":"wifi_survey","rescan":bool}
+    void onApChannel(ApChannelCallback cb)          { _apChannelCallback = cb; }
+    void onWifiSurvey(std::function<void(bool rescan)> cb) { _wifiSurveyCallback = cb; }
+    // Hotspot channel setting (0 = auto) and channel in use (0 = not in AP mode), in status.
+    void setApChannel(uint8_t setting, uint8_t inUse) { _apChSet = setting; _apCh = inUse; }
+
+    // Battery-low alert acknowledged (USB power), included in status.
+    void setBatteryAck(bool on) { _batteryAck = on; }
+    // Bluetooth on demand: stack running? phone app (advertising) allowed?
+    void setBluetoothState(bool on, bool app) { _btOn = on; _bleApp = app; }
+
+    // Which RGB LED behaviour is showing ("idle", "weapon"…), included in status.
+    void setLedNow(const char* key) { _ledNow = key; }
 
     // mDNS address shown in the UI ("rotato-7c1a.local"); taken = preferred name was in use.
     void setHostname(const String& host, bool taken) { _hostname = host; _hostTaken = taken; }
@@ -143,13 +164,24 @@ private:
     uint8_t                _weaponCurve   = WEAPON_CURVE_DEFAULT;
     GamepadCommandCallback _robotsScanCallback;
     GamepadCommandCallback _btScanCallback;
+    LedCommandCallback     _ledCommandCallback;
+    BatteryAckCallback     _batteryAckCallback;
+    PasswordsCallback      _passwordsCallback;
+    ApChannelCallback      _apChannelCallback;
+    std::function<void(bool)> _wifiSurveyCallback;
+    uint8_t                _apChSet = 0;
+    uint8_t                _apCh    = 0;
+    bool                   _batteryAck = false;
+    bool                   _btOn       = false;
+    bool                   _bleApp     = false;
+    const char*            _ledNow = "";
     String                _hostname;
     bool                  _hostTaken = false;
     const char*           _gamepadState = "disabled";
     String                _gamepadName;
 
     // Handle incoming WebSocket messages
-    void handleWebSocketMessage(void* arg, uint8_t* data, size_t len);
+    void handleWebSocketMessage(AsyncWebSocketClient* client, void* arg, uint8_t* data, size_t len);
 
     // WebSocket event handler (static to match AsyncWebSocket API)
     void onWebSocketEvent(AsyncWebSocket* server, AsyncWebSocketClient* client,
